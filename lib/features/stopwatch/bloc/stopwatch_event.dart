@@ -19,9 +19,3 @@ class StopStopwatch extends StopwatchEvent {}
 class ResetStopwatch extends StopwatchEvent {}
 
 class LapStopwatch extends StopwatchEvent {}
-
-/// Refreshes the shown time while running (the time itself comes from the
-/// saved start and the wall clock).
-class StopwatchTick extends StopwatchEvent {
-  const StopwatchTick();
-}

@@ -15,7 +15,10 @@ import 'timer_state.dart';
 class TimerBloc extends Bloc<TimerEvent, TimerState> {
   final TimerRepository repository;
   final SystemAlarmService systemAlarmService;
-  Timer? _ticker;
+
+  /// Fires when the next running timer ends, to mark it finished.
+  Timer? _finishTimer;
+  DateTime? _finishAt;
   StreamSubscription<void>? _daemonStarted;
   int _failureSeq = 0;
 
@@ -78,7 +81,6 @@ class TimerBloc extends Bloc<TimerEvent, TimerState> {
       (t) => t.status == TimerStatus.running,
     );
     final hasPaused = timers.values.any((t) => t.status == TimerStatus.paused);
-    if (!hasRunning) _ticker?.cancel();
     final activeId = timers.containsKey(state.activePresetId)
         ? state.activePresetId
         : '';
@@ -107,11 +109,12 @@ class TimerBloc extends Bloc<TimerEvent, TimerState> {
         t.id: PausedTimer(duration: t.duration, remaining: t.remaining),
   };
 
-  /// Saves the paused timers whenever they change, so they come back after
-  /// a restart (the daemon only knows running ones).
+  /// Reschedules the finish timer; saves paused timers when they change
+  /// (the daemon only knows running ones).
   @override
   void onChange(Change<TimerState> change) {
     super.onChange(change);
+    _scheduleFinish(change.nextState);
     final paused = _paused(change.nextState);
     final before = _paused(change.currentState);
     if (paused.length == before.length &&
@@ -135,7 +138,8 @@ class TimerBloc extends Bloc<TimerEvent, TimerState> {
     on<PauseTimer>(_onPause, transformer: _inOrder());
     on<ResumeTimer>(_onResume, transformer: _inOrder());
     on<CancelTimer>(_onCancel, transformer: _inOrder());
-    on<TimerTick>(_onTick, transformer: _inOrder());
+    // Outside the queue: ticks don't wait behind D-Bus calls.
+    on<TimerTick>(_onTick, transformer: droppable());
     on<RefreshTimers>(
       (_, emit) => _restoreFromDaemon(emit),
       transformer: _inOrder(),
@@ -252,15 +256,6 @@ class TimerBloc extends Bloc<TimerEvent, TimerState> {
         clearEndTime: primary?.endTime == null,
       ),
     );
-    if (hasRunning) {
-      _ticker?.cancel();
-      _ticker = Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => add(const TimerTick()),
-      );
-    } else {
-      _ticker?.cancel();
-    }
   }
 
   /// What the daemon's notification says: the preset's name, or its length.
@@ -299,12 +294,6 @@ class TimerBloc extends Bloc<TimerEvent, TimerState> {
 
     try {
       await repository.savePresets(updatedPresets);
-      if (!updatedActiveTimers.values.any(
-        (t) => t.status == TimerStatus.running,
-      )) {
-        _ticker?.cancel();
-      }
-
       final hasRunning = updatedActiveTimers.values.any(
         (t) => t.status == TimerStatus.running,
       );
@@ -442,11 +431,6 @@ class TimerBloc extends Bloc<TimerEvent, TimerState> {
           activeTimers: updatedActiveTimers,
         ),
       );
-
-      _ticker?.cancel();
-      _ticker = Timer.periodic(const Duration(seconds: 1), (timer) {
-        add(const TimerTick());
-      });
     } catch (e) {
       AppLogger.e('Failed to start timer: $e');
       // Not running in the daemon: show it as it was before (or not at
@@ -510,10 +494,6 @@ class TimerBloc extends Bloc<TimerEvent, TimerState> {
       final hasRunning = updatedActiveTimers.values.any(
         (t) => t.status == TimerStatus.running,
       );
-      if (!hasRunning) {
-        _ticker?.cancel();
-      }
-
       emit(
         state.copyWith(
           status: hasRunning ? TimerStatus.running : TimerStatus.paused,
@@ -617,11 +597,6 @@ class TimerBloc extends Bloc<TimerEvent, TimerState> {
           activeTimers: updatedActiveTimers,
         ),
       );
-
-      _ticker?.cancel();
-      _ticker = Timer.periodic(const Duration(seconds: 1), (timer) {
-        add(const TimerTick());
-      });
     } catch (e) {
       AppLogger.e('Failed to resume timer: $e');
       // Still paused; any timer stopped to make way for it is paused too.
@@ -665,10 +640,6 @@ class TimerBloc extends Bloc<TimerEvent, TimerState> {
         ? TimerStatus.running
         : (hasPaused ? TimerStatus.paused : TimerStatus.idle);
 
-    if (!hasRunning) {
-      _ticker?.cancel();
-    }
-
     emit(
       state.copyWith(
         status: newStatus,
@@ -709,13 +680,14 @@ class TimerBloc extends Bloc<TimerEvent, TimerState> {
             clearEndTime: true,
           );
 
-          // mxclockd rings it (sound and notification); the app only stops
-          // counting.
-          try {
-            await systemAlarmService.forgetTimer(entry.key);
-          } catch (e) {
-            AppLogger.e('Failed to forget finished timer: $e');
-          }
+          // mxclockd rings it; not awaited, so the write doesn't hold the tick.
+          unawaited(
+            Future.sync(() => systemAlarmService.forgetTimer(entry.key))
+                .catchError(
+                  (Object e) =>
+                      AppLogger.e('Failed to forget finished timer: $e'),
+                ),
+          );
         } else {
           final ceiledSeconds = (newRemaining.inMilliseconds + 999) ~/ 1000;
           final ceiledRemaining = Duration(seconds: ceiledSeconds);
@@ -724,13 +696,6 @@ class TimerBloc extends Bloc<TimerEvent, TimerState> {
           );
         }
       }
-    }
-
-    final hasRunning = updatedActiveTimers.values.any(
-      (t) => t.status == TimerStatus.running,
-    );
-    if (!hasRunning) {
-      _ticker?.cancel();
     }
 
     if (finishedId != null) {
@@ -758,11 +723,32 @@ class TimerBloc extends Bloc<TimerEvent, TimerState> {
         ),
       );
     }
+    // Reschedule even if nothing changed (it may fire just before the end).
+    _scheduleFinish(state);
+  }
+
+  /// Sets [_finishTimer] for the earliest end among running timers, or none.
+  void _scheduleFinish(TimerState state) {
+    DateTime? next;
+    for (final t in state.activeTimers.values) {
+      final end = t.endTime;
+      if (t.status != TimerStatus.running || end == null) continue;
+      if (next == null || end.isBefore(next)) next = end;
+    }
+    if (next == _finishAt && (_finishTimer?.isActive ?? false)) return;
+    _finishTimer?.cancel();
+    _finishTimer = null;
+    _finishAt = next;
+    if (next == null) return;
+    final wait = next.difference(DateTime.now());
+    _finishTimer = Timer(wait.isNegative ? Duration.zero : wait, () {
+      if (!isClosed) add(const TimerTick());
+    });
   }
 
   @override
   Future<void> close() async {
-    _ticker?.cancel();
+    _finishTimer?.cancel();
     await _daemonStarted?.cancel();
     return super.close();
   }

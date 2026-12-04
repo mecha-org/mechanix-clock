@@ -1,15 +1,16 @@
 # Mechanix Clock
 
-A modern, functional clock app built with Flutter Elinux for Mechanix OS. It features a clean UI, alarm management, and a stopwatch.
+A clock app for Mechanix OS, built with Flutter eLinux: alarms, timers, a stopwatch and world clocks.
 
 ## ✨ Features
 
-- **Alarm**: Set, edit, and manage multiple alarms with custom sounds.
-- **Stopwatch**: Track elapsed time with lap support.
-- **World Clock**: Search and add global cities across timezones.
-- **Timers & Presets**: Custom duration picker (hours, minutes, seconds), concurrent active timer support with pause/resume, swipe-to-delete presets, sound selection.
-- **Modern UI**: Clean and intuitive interface designed for Mechanix OS.
-- **Localization**: Support for English (default) and extensible to other languages.
+- **Alarms**: set, edit, switch on/off and swipe to delete. Repeat days, a label, one of four sounds (with preview), snooze on/off and snooze length (1–30 min). Listed by time of day; one alarm per time (as GNOME Clocks). After saving, "Alarm set for X from now".
+- **Timers & presets**: custom duration picker (hours, minutes, seconds) and swipe-to-delete presets. One timer runs at a time; starting another pauses the running one. Running and paused timers come back after a restart.
+- **Stopwatch**: laps, and keeps counting while the app is closed.
+- **World Clock**: search and add cities; time difference and Today/Tomorrow/Yesterday.
+- **Navigation**: opens on the tab used last; Stopwatch and Timer show a dot while running.
+- **Keyboard**: Ctrl+N for a new alarm, Space to start/stop the stopwatch.
+- **Localization**: English, through Flutter `l10n` (ARB files).
 
 ## ⏰ Alarms and timers: mxclockd
 
@@ -28,10 +29,8 @@ Alarms and timers are kept, scheduled and rung by
   (Snooze/Dismiss), plays the sound, wakes the device from suspend and keeps
   it awake. The app has no ringing screen of its own.
 
-See `lib/core/services/clockd_client.dart`. Alarms saved by older versions
-(shared preferences) are moved into the daemon on first start. The alarm
-editor's Snooze on/off is passed to the daemon: an alarm with snooze off rings with
-Dismiss only.
+See `lib/core/services/clockd_client.dart`. Snooze on/off and snooze length
+are passed to the daemon: an alarm with snooze off rings with Dismiss only.
 
 ## 🚀 Getting Started
 
@@ -96,7 +95,3 @@ flutter-elinux test integration_test/app_test.dart -d linux
 - **State Management**: [Bloc (flutter_bloc)](https://pub.dev/packages/flutter_bloc)
 - **Data Persistence**: [shared_preferences](https://pub.dev/packages/shared_preferences)
 - **Localization**: [flutter_localizations](https://api.flutter.dev/flutter/flutter_localizations/flutter_localizations-library.html)
-
-## 📝 TODOs
-
-1. Load alarm sound list on dir: `/usr/share/alarm/alsa/Front_Center.wav`

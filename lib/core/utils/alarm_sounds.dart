@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:mechanix_clock/core/utils/constants.dart';
+
 /// An alarm sound: [id] is saved and names the file `<id>.ogg`; [label] is
 /// shown to the user.
 class AlarmSound {
@@ -23,9 +25,6 @@ const AlarmSound defaultAlarmSound = AlarmSound(
   'digital_beeps',
   'Digital beeps',
 );
-
-/// Where the package installs the sounds (see packaging/nfpm/nfpm.yaml).
-const String systemSoundsDirectory = '/usr/share/sounds/mechanix/clock';
 
 /// The sound with [id]; anything else gives the default.
 AlarmSound alarmSoundFor(String? id) {

@@ -126,9 +126,7 @@ void main() {
       final alarmItem = await showAlarm(tester, added.single);
 
       // Open the alarm for editing.
-      await tester.ensureVisible(alarmItem);
-      await tester.tap(alarmItem);
-      await tester.pumpAndSettle();
+      await tapAlarm(tester, alarmItem);
 
       // Verify the editor is open in edit mode.
       expect(find.byKey(const Key('save_alarm_button')), findsOneWidget);
@@ -180,9 +178,7 @@ void main() {
 
       // 4. Reopen the alarm for deletion.
       await showAlarm(tester, added.single);
-      await tester.ensureVisible(alarmItem);
-      await tester.tap(alarmItem);
-      await tester.pumpAndSettle();
+      await tapAlarm(tester, alarmItem);
 
       expect(find.byKey(const Key('delete_alarm_button')), findsOneWidget);
 
@@ -245,9 +241,9 @@ void main() {
         final startButton = find.byKey(const Key('stopwatch_start_button'));
         expect(startButton, findsOneWidget);
 
-        // 4. Start the stopwatch.
+        // 4. Start the stopwatch (running never settles, so pump).
         await tester.tap(startButton);
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 500));
 
         // Verify Stop and Lap buttons are available.
         expect(find.byKey(const Key('stopwatch_stop_button')), findsOneWidget);
@@ -261,7 +257,7 @@ void main() {
 
         // 5. Record the first lap.
         await tester.tap(find.byKey(const Key('stopwatch_lap_button')));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 500));
 
         // Verify the first lap is displayed.
         expect(find.byType(LapListItem), findsOneWidget);
@@ -271,7 +267,7 @@ void main() {
         await tester.pump(const Duration(seconds: 2));
 
         await tester.tap(find.byKey(const Key('stopwatch_lap_button')));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 500));
 
         // Verify two laps are displayed.
         expect(find.byType(LapListItem), findsNWidgets(2));
@@ -515,7 +511,18 @@ Future<Finder> showAlarm(WidgetTester tester, String id) async {
         )
         .first,
   );
+  // Bring it to the upper part of the list, clear of the add button.
+  await Scrollable.ensureVisible(tester.element(row), alignment: 0.3);
+  await tester.pumpAndSettle();
   return row;
+}
+
+/// Taps an alarm row near its left edge: the add button sits at the bottom
+/// right and can cover the row's centre in a long list.
+Future<void> tapAlarm(WidgetTester tester, Finder row) async {
+  final box = tester.getRect(row);
+  await tester.tapAt(Offset(box.left + 40, box.center.dy));
+  await tester.pumpAndSettle();
 }
 
 /// Pumps until [done] (D-Bus replies arrive outside the frame clock), for up

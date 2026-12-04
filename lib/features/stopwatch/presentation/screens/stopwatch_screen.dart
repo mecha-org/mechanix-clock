@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mechanix_clock/core/utils/icons.dart';
 import 'package:mechanix_clock/features/stopwatch/bloc/stopwatch_bloc.dart';
@@ -55,12 +56,20 @@ class StopwatchScreen extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(20.0, 40.0, 20.0, 0.0),
             child: RepaintBoundary(
-              child: BlocSelector<StopwatchBloc, StopwatchState, Duration>(
-                selector: (state) => state.elapsed,
-                builder: (context, elapsed) {
-                  return _StopwatchTimeDisplay(elapsed: elapsed);
-                },
-              ),
+              child:
+                  BlocSelector<StopwatchBloc, StopwatchState, (Duration, bool)>(
+                    selector: (state) => (
+                      state.elapsed,
+                      state.status == StopwatchStatus.running,
+                    ),
+                    builder: (context, time) {
+                      final (elapsed, running) = time;
+                      return _StopwatchTimeDisplay(
+                        elapsed: elapsed,
+                        running: running,
+                      );
+                    },
+                  ),
             ),
           ),
 
@@ -210,13 +219,59 @@ class _LapListViewState extends State<_LapListView> {
   }
 }
 
-class _StopwatchTimeDisplay extends StatelessWidget {
-  final Duration elapsed;
+/// Stopwatch time: a vsync [Ticker] redraws it while running and visible;
+/// a monotonic [Stopwatch] counts on from [elapsed].
+class _StopwatchTimeDisplay extends StatefulWidget {
+  const _StopwatchTimeDisplay({required this.elapsed, required this.running});
 
-  const _StopwatchTimeDisplay({required this.elapsed});
+  /// Time counted when the bloc last emitted.
+  final Duration elapsed;
+  final bool running;
+
+  @override
+  State<_StopwatchTimeDisplay> createState() => _StopwatchTimeDisplayState();
+}
+
+class _StopwatchTimeDisplayState extends State<_StopwatchTimeDisplay>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker = createTicker((_) => setState(() {}));
+  final _since = Stopwatch();
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_StopwatchTimeDisplay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.elapsed != widget.elapsed ||
+        oldWidget.running != widget.running) {
+      _sync();
+    }
+  }
+
+  /// Restarts counting from [elapsed]; ticks only while running.
+  void _sync() {
+    _since
+      ..reset()
+      ..start();
+    if (widget.running && !_ticker.isActive) _ticker.start();
+    if (!widget.running && _ticker.isActive) _ticker.stop();
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final elapsed = widget.running
+        ? widget.elapsed + _since.elapsed
+        : widget.elapsed;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final dimColor = colorScheme.onSurfaceVariant;

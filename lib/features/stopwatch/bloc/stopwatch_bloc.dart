@@ -10,7 +10,7 @@ import 'stopwatch_state.dart';
 
 /// Phone-like stopwatch: keeps counting with the app closed or the device
 /// asleep. Elapsed time is worked out from the saved start time
-/// ([StopwatchRepository]); the ticker only refreshes the display.
+/// ([StopwatchRepository]). Emits only on events; the display ticks itself.
 class StopwatchBloc extends Bloc<StopwatchEvent, StopwatchState> {
   StopwatchBloc({StopwatchRepository? repository, DateTime Function()? now})
     : _repository = repository ?? StopwatchRepository(),
@@ -21,13 +21,11 @@ class StopwatchBloc extends Bloc<StopwatchEvent, StopwatchState> {
     on<StopStopwatch>((_, emit) => _onStop(emit), transformer: _inOrder());
     on<ResetStopwatch>((_, emit) => _onReset(emit), transformer: _inOrder());
     on<LapStopwatch>((_, emit) => _onLap(emit), transformer: _inOrder());
-    on<StopwatchTick>((_, emit) => _onTick(emit), transformer: _inOrder());
   }
 
   final StopwatchRepository _repository;
   final DateTime Function() _now;
   SavedStopwatch _saved = const SavedStopwatch();
-  Timer? _ticker;
 
   /// The last event's run. Every event waits for it, so events of all types
   /// run one at a time, in order (`sequential()` only orders one type).
@@ -55,7 +53,6 @@ class StopwatchBloc extends Bloc<StopwatchEvent, StopwatchState> {
   Future<void> _onLoad(Emitter<StopwatchState> emit) async {
     _saved = await _repository.load();
     _emitSaved(emit);
-    if (_saved.isRunning) _startTicker();
   }
 
   Future<void> _onStart(Emitter<StopwatchState> emit) async {
@@ -66,7 +63,6 @@ class StopwatchBloc extends Bloc<StopwatchEvent, StopwatchState> {
       laps: _saved.laps,
     );
     await _repository.save(_saved);
-    _startTicker();
     _emitSaved(emit);
   }
 
@@ -76,13 +72,11 @@ class StopwatchBloc extends Bloc<StopwatchEvent, StopwatchState> {
       accumulated: _saved.elapsedAt(_now()),
       laps: _saved.laps,
     );
-    _ticker?.cancel();
     await _repository.save(_saved);
     _emitSaved(emit);
   }
 
   Future<void> _onReset(Emitter<StopwatchState> emit) async {
-    _ticker?.cancel();
     _saved = const SavedStopwatch();
     await _repository.clear();
     emit(const StopwatchState());
@@ -107,11 +101,6 @@ class StopwatchBloc extends Bloc<StopwatchEvent, StopwatchState> {
     emit(state.copyWith(laps: _saved.laps, elapsed: total));
   }
 
-  Future<void> _onTick(Emitter<StopwatchState> emit) async {
-    if (!_saved.isRunning) return;
-    emit(state.copyWith(elapsed: _saved.elapsedAt(_now())));
-  }
-
   void _emitSaved(Emitter<StopwatchState> emit) {
     final elapsed = _saved.elapsedAt(_now());
     final status = _saved.isRunning
@@ -120,19 +109,5 @@ class StopwatchBloc extends Bloc<StopwatchEvent, StopwatchState> {
               ? StopwatchStatus.initial
               : StopwatchStatus.stopped);
     emit(StopwatchState(status: status, elapsed: elapsed, laps: _saved.laps));
-  }
-
-  void _startTicker() {
-    _ticker?.cancel();
-    _ticker = Timer.periodic(
-      const Duration(milliseconds: 40),
-      (_) => add(const StopwatchTick()),
-    );
-  }
-
-  @override
-  Future<void> close() {
-    _ticker?.cancel();
-    return super.close();
   }
 }

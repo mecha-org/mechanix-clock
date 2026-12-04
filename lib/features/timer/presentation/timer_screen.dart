@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -346,6 +347,10 @@ class _PlayPausePresetItem extends StatelessWidget {
           isRunning: isRunning,
           isPaused: isPaused,
           displayDuration: displayDuration,
+          // A running timer counts down on screen from its end time.
+          endTime: timerData?.status == TimerStatus.running
+              ? timerData?.endTime
+              : null,
         );
       },
       builder: (context, itemData) {
@@ -361,12 +366,16 @@ class _PlayPausePresetItem extends StatelessWidget {
           return KeyboardListItem(
             index: index,
             onActivate: itemData.isRunning ? pause : resume,
-            child: TimerActiveItem(
-              duration: itemData.displayDuration,
-              isRunning: itemData.isRunning,
-              isPaused: itemData.isPaused,
-              onPause: pause,
-              onResume: resume,
+            child: _Countdown(
+              endTime: itemData.endTime,
+              fallback: itemData.displayDuration,
+              builder: (context, remaining) => TimerActiveItem(
+                duration: remaining,
+                isRunning: itemData.isRunning,
+                isPaused: itemData.isPaused,
+                onPause: pause,
+                onResume: resume,
+              ),
             ),
           );
         } else {
@@ -605,11 +614,13 @@ class _PlayPauseItemData {
   final bool isRunning;
   final bool isPaused;
   final Duration displayDuration;
+  final DateTime? endTime;
 
   const _PlayPauseItemData({
     required this.isRunning,
     required this.isPaused,
     required this.displayDuration,
+    this.endTime,
   });
 
   @override
@@ -619,8 +630,110 @@ class _PlayPauseItemData {
           runtimeType == other.runtimeType &&
           isRunning == other.isRunning &&
           isPaused == other.isPaused &&
-          displayDuration == other.displayDuration;
+          displayDuration == other.displayDuration &&
+          endTime == other.endTime;
 
   @override
-  int get hashCode => Object.hash(isRunning, isPaused, displayDuration);
+  int get hashCode =>
+      Object.hash(isRunning, isPaused, displayDuration, endTime);
+}
+
+/// Time left until [endTime], redrawn on whole seconds while visible;
+/// shows [fallback] when paused.
+class _Countdown extends StatefulWidget {
+  const _Countdown({
+    required this.endTime,
+    required this.fallback,
+    required this.builder,
+  });
+
+  final DateTime? endTime;
+  final Duration fallback;
+  final Widget Function(BuildContext context, Duration remaining) builder;
+
+  @override
+  State<_Countdown> createState() => _CountdownState();
+}
+
+class _CountdownState extends State<_Countdown> {
+  Timer? _timer;
+  bool _visible = true;
+  bool _foreground =
+      WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused &&
+      WidgetsBinding.instance.lifecycleState != AppLifecycleState.hidden;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        final foreground =
+            state == AppLifecycleState.resumed ||
+            state == AppLifecycleState.inactive;
+        if (foreground == _foreground) return;
+        setState(() => _foreground = foreground);
+        _schedule();
+      },
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.of(context);
+    if (visible != _visible) {
+      _visible = visible;
+      _schedule();
+    } else if (_timer == null) {
+      _schedule();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_Countdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.endTime != widget.endTime) _schedule();
+  }
+
+  /// Whole seconds left, rounded up.
+  Duration get _remaining {
+    final end = widget.endTime;
+    if (end == null) return widget.fallback;
+    final left = end.difference(DateTime.now());
+    if (left <= Duration.zero) return Duration.zero;
+    return Duration(seconds: (left.inMilliseconds + 999) ~/ 1000);
+  }
+
+  /// Next redraw at the second boundary, if shown and in the foreground.
+  void _schedule() {
+    _timer?.cancel();
+    _timer = null;
+    final end = widget.endTime;
+    if (end == null || !_visible || !_foreground) return;
+    final left = end.difference(DateTime.now());
+    if (left <= Duration.zero) return;
+    final toNextSecond = left - Duration(seconds: left.inSeconds);
+    // +5 ms so rounding up lands on the new second.
+    final wait =
+        (toNextSecond == Duration.zero
+            ? const Duration(seconds: 1)
+            : toNextSecond) +
+        const Duration(milliseconds: 5);
+    _timer = Timer(wait, () {
+      if (!mounted) return;
+      setState(() {});
+      _schedule();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _remaining);
 }

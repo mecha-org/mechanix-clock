@@ -6,3 +6,6 @@ const List<TimerPreset> defaultTimerPresets = [
   TimerPreset(id: '3', duration: Duration(minutes: 10)),
   TimerPreset(id: '4', duration: Duration(minutes: 30)),
 ];
+
+/// Where the package installs the sounds (see packaging/nfpm/nfpm.yaml).
+const String systemSoundsDirectory = '/usr/share/sounds/mechanix/clock';
