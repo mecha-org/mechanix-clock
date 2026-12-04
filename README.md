@@ -6,7 +6,7 @@ A clock app for Mechanix OS, built with Flutter eLinux: alarms, timers, a stopwa
 
 - **Alarms**: set, edit, switch on/off and swipe to delete. Repeat days, a label, one of four sounds (with preview), snooze on/off and snooze length (1–30 min). Listed by time of day; one alarm per time (as GNOME Clocks). After saving, "Alarm set for X from now".
 - **Timers & presets**: custom duration picker (hours, minutes, seconds) and swipe-to-delete presets. One timer runs at a time; starting another pauses the running one. Running and paused timers come back after a restart.
-- **Stopwatch**: laps, and keeps counting while the app is closed.
+- **Stopwatch**: laps; keeps counting while the app is closed (also across suspend and clock changes) and resets to 0 after a reboot.
 - **World Clock**: search and add cities; time difference and Today/Tomorrow/Yesterday.
 - **Navigation**: opens on the tab used last; Stopwatch and Timer show a dot while running.
 - **Keyboard**: Ctrl+N for a new alarm, Space to start/stop the stopwatch.

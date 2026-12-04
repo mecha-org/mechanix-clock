@@ -48,6 +48,7 @@ dependencies:
       ref: pre-release
   bloc_concurrency: ^0.3.0
   dbus: ^0.7.14
+  ffi: ^2.1.0
 
 dev_dependencies:
   flutter_test:

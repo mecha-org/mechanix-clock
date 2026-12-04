@@ -11,6 +11,12 @@ class SavedStopwatch {
   /// When it was last started; null while paused or reset.
   final DateTime? startedAt;
 
+  /// Boot clock reading at [startedAt]; used to restore within the same boot.
+  final Duration? startedAtBoot;
+
+  /// Boot it was saved in; a different one means the system rebooted.
+  final String? bootId;
+
   /// Time counted before [startedAt] (all of it while paused).
   final Duration accumulated;
 
@@ -19,6 +25,8 @@ class SavedStopwatch {
 
   const SavedStopwatch({
     this.startedAt,
+    this.startedAtBoot,
+    this.bootId,
     this.accumulated = Duration.zero,
     this.laps = const [],
   });
@@ -36,6 +44,8 @@ class SavedStopwatch {
 
   Map<String, dynamic> toJson() => {
     'startedAtMs': startedAt?.millisecondsSinceEpoch,
+    'startedAtBootUs': startedAtBoot?.inMicroseconds,
+    'bootId': bootId,
     'accumulatedMs': accumulated.inMilliseconds,
     'laps': [
       for (final lap in laps)
@@ -49,10 +59,15 @@ class SavedStopwatch {
 
   factory SavedStopwatch.fromJson(Map<String, dynamic> json) {
     final startedAtMs = json['startedAtMs'] as int?;
+    final startedAtBootUs = json['startedAtBootUs'] as int?;
     return SavedStopwatch(
       startedAt: startedAtMs == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(startedAtMs),
+      startedAtBoot: startedAtBootUs == null
+          ? null
+          : Duration(microseconds: startedAtBootUs),
+      bootId: json['bootId'] as String?,
       accumulated: Duration(milliseconds: json['accumulatedMs'] as int? ?? 0),
       laps: [
         for (final lap in (json['laps'] as List<dynamic>? ?? const []))

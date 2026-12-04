@@ -134,6 +134,20 @@ class _TimerScreenState extends State<TimerScreen> with WidgetsBindingObserver {
                   child: showPlayScreen
                       ? _TimerPlayPauseListScreen(
                           onSelectPreset: (preset) {
+                            // Only open the setup screen when nothing is
+                            // running or paused; else a tap does nothing.
+                            final timers = context
+                                .read<TimerBloc>()
+                                .state
+                                .activeTimers
+                                .values;
+                            if (timers.any(
+                              (t) =>
+                                  t.status == TimerStatus.running ||
+                                  t.status == TimerStatus.paused,
+                            )) {
+                              return;
+                            }
                             setState(() {
                               _selectedHours = preset.duration.inHours;
                               _selectedMinutes = preset.duration.inMinutes
