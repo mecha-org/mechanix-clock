@@ -20,11 +20,9 @@ overrides:
   rpm:
     depends:
       - mechanix-flutter-engine = 3.47.1
-      - mxclockd
   deb:
     depends:
       - "mechanix-flutter-engine (= 3.47.1)"
-      - mxclockd
 
 contents:
   - src: ./stage/bundle/mechanix_clock
